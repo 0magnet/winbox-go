@@ -46,3 +46,31 @@ jobs:
       # Two passes inside make lint: the host config, then again with GOOS=js,
       # because a host run cannot see //go:build js && wasm files at all.
       - run: make lint
+
+  # The Gio renderer is a module of its own, so the root stays cgo-free.
+  # make test and make lint already reach it without cgo, which leaves out
+  # the native demo, and their js pass skips it because nothing in it is
+  # tagged js alone. Both are covered here.
+  gio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gio
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: gio/go.sum
+      - name: install Gio's X11 and Wayland headers
+        run: sudo apt-get update && sudo apt-get install -y gcc libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libx11-xcb-dev libxcursor-dev libxfixes-dev libegl-dev libgles-dev libvulkan-dev wayland-protocols
+      - name: install golangci-lint
+        env:
+          GOLANGCI_VERSION: v2.14.0
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/golangci/golangci-lint/${GOLANGCI_VERSION}/install.sh" |
+            sh -s -- -b "$(go env GOPATH)/bin" "${GOLANGCI_VERSION}"
+      - run: CGO_ENABLED=1 go build ./... && CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test ./...
+      - run: CGO_ENABLED=1 golangci-lint run -c ../.golangci.yml ./...
+      - run: GOOS=js GOARCH=wasm go build -o /dev/null ./examples/demo && GOOS=js GOARCH=wasm go vet ./...
+      - run: CGO_ENABLED=0 GOOS=js GOARCH=wasm golangci-lint run -c ../.golangci.yml ./...

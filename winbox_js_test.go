@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/0magnet/winbox-go/wm"
 )
 
 // style reads back what setStyle wrote, which goes through setProperty.
@@ -19,8 +21,6 @@ func fresh(t *testing.T) {
 	t.Helper()
 	closeAll()
 	installFakeDOM()
-	idCounter = 0
-	indexCounter = 10
 	t.Cleanup(closeAll)
 }
 
@@ -28,16 +28,16 @@ func fresh(t *testing.T) {
 // of the page. Under a real browser the page belongs to the test harness, so
 // the windows have to be removed one by one rather than by clearing the body.
 func closeAll() {
-	for _, w := range append([]*WinBox(nil), stackWin...) {
+	for _, w := range Stack() {
 		w.Close(true)
 	}
-	stackWin, stackMin, stackDock = nil, nil, nil
+	mgr = wm.NewManager(mgr.Width, mgr.Height)
 }
 
 // ── Unit ─────────────────────────────────────────────────────────────────────
 
 func TestUnitPxIsTakenLiterally(t *testing.T) {
-	if got := Px(240).parse(1000, 100); got != 240 {
+	if got := Px(240).Resolve(1000, 100); got != 240 {
 		t.Errorf("Px(240) = %v, want 240 whatever the space", got)
 	}
 }
@@ -54,7 +54,7 @@ func TestUnitPctIsOfTheAvailableSpace(t *testing.T) {
 		{33, 1000, 330},
 		{50, 999, 500}, // rounds rather than truncates
 	} {
-		if got := Pct(tc.pct).parse(tc.base, 0); got != tc.want {
+		if got := Pct(tc.pct).Resolve(tc.base, 0); got != tc.want {
 			t.Errorf("Pct(%v) of %v = %v, want %v", tc.pct, tc.base, got, tc.want)
 		}
 	}
@@ -63,10 +63,10 @@ func TestUnitPctIsOfTheAvailableSpace(t *testing.T) {
 // Center is the midpoint of the leftover space, so the window's own size has
 // to come into it.
 func TestUnitCenterAccountsForTheWindowSize(t *testing.T) {
-	if got := Center.parse(1000, 200); got != 400 {
+	if got := Center.Resolve(1000, 200); got != 400 {
 		t.Errorf("centering a 200 wide window in 1000 gave %v, want 400", got)
 	}
-	if got := Center.parse(1000, 0); got != 500 {
+	if got := Center.Resolve(1000, 0); got != 500 {
 		t.Errorf("centering a zero-width window in 1000 gave %v, want 500", got)
 	}
 	// A window wider than the space lands at a negative offset rather than
@@ -75,16 +75,16 @@ func TestUnitCenterAccountsForTheWindowSize(t *testing.T) {
 	// -99 rather than -100: the rounding is Trunc(x + 0.5), which goes toward
 	// zero, so it rounds up on the negative side. That is what the JavaScript
 	// this was ported from does, and matching it is the point.
-	if got := Center.parse(100, 300); got != -99 {
+	if got := Center.Resolve(100, 300); got != -99 {
 		t.Errorf("centering a 300 wide window in 100 gave %v, want -99", got)
 	}
 }
 
 func TestUnitEdgeIsTheFarSide(t *testing.T) {
-	if got := Right.parse(1000, 200); got != 800 {
+	if got := Right.Resolve(1000, 200); got != 800 {
 		t.Errorf("right-aligning a 200 wide window in 1000 gave %v, want 800", got)
 	}
-	if got := Bottom.parse(800, 600); got != 200 {
+	if got := Bottom.Resolve(800, 600); got != 200 {
 		t.Errorf("bottom-aligning a 600 tall window in 800 gave %v, want 200", got)
 	}
 }
@@ -94,12 +94,12 @@ func TestUnitEdgeIsTheFarSide(t *testing.T) {
 // mean the left edge.
 func TestUnitFalsy(t *testing.T) {
 	for _, u := range []Unit{{}, Px(0)} {
-		if !u.falsy() {
+		if u.Given() {
 			t.Errorf("%v should be falsy", u)
 		}
 	}
 	for _, u := range []Unit{Px(1), Px(-1), Pct(0), Center, Right} {
-		if u.falsy() {
+		if !u.Given() {
 			t.Errorf("%v should not be falsy", u)
 		}
 	}
@@ -125,11 +125,11 @@ func TestResizeInPercentIsOfTheRoomAvailable(t *testing.T) {
 	// Rounded the way the code rounds — Trunc(x + 0.5) — since a viewport with
 	// an odd dimension does not divide evenly and the browser's is whatever it
 	// is.
-	if want := math.Trunc(rootW/100*50 + 0.5); w.Width != want {
-		t.Errorf("50%% of %v gave %v, want %v", rootW, w.Width, want)
+	if want := math.Trunc(mgr.Width/100*50 + 0.5); w.Width != want {
+		t.Errorf("50%% of %v gave %v, want %v", mgr.Width, w.Width, want)
 	}
-	if want := math.Trunc(rootH/100*25 + 0.5); w.Height != want {
-		t.Errorf("25%% of %v gave %v, want %v", rootH, w.Height, want)
+	if want := math.Trunc(mgr.Height/100*25 + 0.5); w.Height != want {
+		t.Errorf("25%% of %v gave %v, want %v", mgr.Height, w.Height, want)
 	}
 }
 
@@ -193,10 +193,10 @@ func TestMoveCenterUsesTheWindowSize(t *testing.T) {
 	fresh(t)
 	w := New(&Options{Title: "t", Width: Px(400), Height: Px(200)})
 	w.Move(Center, Center)
-	if want := math.Trunc((rootW-400)/2 + 0.5); w.X != want {
+	if want := math.Trunc((mgr.Width-400)/2 + 0.5); w.X != want {
 		t.Errorf("centered x is %v, want %v", w.X, want)
 	}
-	if want := math.Trunc((rootH-200)/2 + 0.5); w.Y != want {
+	if want := math.Trunc((mgr.Height-200)/2 + 0.5); w.Y != want {
 		t.Errorf("centered y is %v, want %v", w.Y, want)
 	}
 }

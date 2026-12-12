@@ -26,22 +26,48 @@ func (w *Window) layout(gtx layout.Context, scale float64) {
 	if fr.Empty() {
 		return
 	}
+	body := px(w.Body(), scale)
+	if w.Min {
+		body = image.Rectangle{}
+	}
+	// A see-through body leaves its area to what is drawn underneath.
+	hole := image.Rectangle{}
+	if w.BodySeeThrough {
+		hole = body
+	}
 
 	// The window and its handles take every press over them, so nothing
 	// underneath gets one.
 	reach := int(handleReach*scale + 0.5)
-	block := clip.Rect(fr.Inset(-reach)).Push(gtx.Ops)
-	event.Op(gtx.Ops, w.Window)
-	block.Pop()
+	for _, r := range rectRing(fr.Inset(-reach), hole) {
+		block := clip.Rect(r).Push(gtx.Ops)
+		event.Op(gtx.Ops, w.Window)
+		block.Pop()
+	}
 
 	if !w.Max && w.Docked() == wm.EdgeNone && !w.HasClass("no-shadow") {
-		drawShadow(gtx, fr, scale)
+		if hole.Empty() {
+			drawShadow(gtx, fr, scale)
+		} else {
+			// Only outside the frame, so the shadow does not darken the body.
+			big := fr.Inset(-int(40 * scale))
+			for _, r := range rectRing(big, fr) {
+				cl := clip.Rect(r).Push(gtx.Ops)
+				drawShadow(gtx, fr, scale)
+				cl.Pop()
+			}
+		}
 	}
-	w.drawBackground(gtx, fr)
+	for _, r := range rectRing(fr, hole) {
+		cl := clip.Rect(r).Push(gtx.Ops)
+		w.drawBackground(gtx, fr)
+		cl.Pop()
+	}
 
-	body := px(w.Body(), scale)
-	if !body.Empty() && !w.Min {
-		paint.FillShape(gtx.Ops, w.BodyColor, clip.Rect(body).Op())
+	if !body.Empty() {
+		if hole.Empty() {
+			paint.FillShape(gtx.Ops, w.BodyColor, clip.Rect(body).Op())
+		}
 		if w.Content != nil {
 			cl := clip.Rect(body).Push(gtx.Ops)
 			t := offset(gtx, body.Min)
@@ -56,6 +82,27 @@ func (w *Window) layout(gtx layout.Context, scale float64) {
 	if !w.HasClass("no-header") {
 		w.drawHeader(gtx, scale)
 	}
+}
+
+// rectRing is r less the hole inside it, as up to four rectangles, or r
+// itself when the hole is empty.
+func rectRing(r, hole image.Rectangle) []image.Rectangle {
+	hole = hole.Intersect(r)
+	if hole.Empty() {
+		return []image.Rectangle{r}
+	}
+	out := make([]image.Rectangle, 0, 4)
+	for _, p := range []image.Rectangle{
+		image.Rect(r.Min.X, r.Min.Y, r.Max.X, hole.Min.Y),
+		image.Rect(r.Min.X, hole.Max.Y, r.Max.X, r.Max.Y),
+		image.Rect(r.Min.X, hole.Min.Y, hole.Min.X, hole.Max.Y),
+		image.Rect(hole.Max.X, hole.Min.Y, r.Max.X, hole.Max.Y),
+	} {
+		if !p.Empty() {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // drawShadow approximates winbox.css's two soft drop shadows, which fall

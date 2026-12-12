@@ -11,6 +11,7 @@ import (
 	"github.com/0magnet/gio/io/pointer"
 	"github.com/0magnet/gio/layout"
 	"github.com/0magnet/gio/op"
+	"github.com/0magnet/gio/op/clip"
 	"github.com/0magnet/gio/unit"
 
 	"github.com/0magnet/winbox-go/wm"
@@ -135,5 +136,51 @@ func TestCursorFollowsThePart(t *testing.T) {
 		if got := d.cursor(); got != want {
 			t.Errorf("%v: cursor %v, want %v", p, got, want)
 		}
+	}
+}
+
+func TestSeeThroughBodyPassesThePointerUnder(t *testing.T) {
+	d := NewDesktop(1000, 800)
+	d.Open(&Options{
+		Options:        wm.Options{Title: "panel", X: wm.Px(100), Y: wm.Px(100), Width: wm.Px(300), Height: wm.Px(200)},
+		BodySeeThrough: true,
+	})
+	under := new(int)
+	var presses []f32.Point
+	var r input.Router
+	var ops op.Ops
+	draw := func() {
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(image.Pt(1000, 800)),
+			Source:      r.Source(),
+		}
+		for {
+			ev, ok := gtx.Event(pointer.Filter{Target: under, Kinds: pointer.Press})
+			if !ok {
+				break
+			}
+			if e, ok := ev.(pointer.Event); ok {
+				presses = append(presses, e.Position)
+			}
+		}
+		// A sibling area under the desktop, as a terminal window lays its own out.
+		area := clip.Rect{Max: image.Pt(1000, 800)}.Push(gtx.Ops)
+		event.Op(gtx.Ops, under)
+		area.Pop()
+		d.Layout(gtx)
+		r.Frame(&ops)
+	}
+	draw()
+	// The body, then the title bar.
+	r.Queue(press(250, 250), pointer.Event{Kind: pointer.Release, Position: f32.Pt(250, 250), Source: pointer.Mouse})
+	draw()
+	r.Queue(press(150, 110), pointer.Event{Kind: pointer.Release, Position: f32.Pt(150, 110), Source: pointer.Mouse})
+	draw()
+	draw()
+	if len(presses) != 1 || presses[0] != f32.Pt(250, 250) {
+		t.Errorf("presses under the desktop %v, want the body's only", presses)
 	}
 }

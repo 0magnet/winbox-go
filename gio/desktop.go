@@ -81,6 +81,10 @@ type Window struct {
 	// focus, so typing goes to the content.
 	FocusTag event.Tag
 
+	// BodySeeThrough leaves the body unpainted and lets the pointer through
+	// it, to whatever is drawn under the desktop. The content still lays out.
+	BodySeeThrough bool
+
 	desk *Desktop
 }
 
@@ -88,11 +92,12 @@ type Window struct {
 // draws.
 type Options struct {
 	wm.Options
-	Content       layout.Widget
-	Background    color.NRGBA
-	BackgroundEnd color.NRGBA
-	BodyColor     color.NRGBA
-	FocusTag      event.Tag
+	Content        layout.Widget
+	Background     color.NRGBA
+	BackgroundEnd  color.NRGBA
+	BodyColor      color.NRGBA
+	FocusTag       event.Tag
+	BodySeeThrough bool
 }
 
 // Open creates a window. The dock button is shown unless the window has the
@@ -102,12 +107,13 @@ func (d *Desktop) Open(o *Options) *Window {
 		o = &Options{}
 	}
 	w := &Window{
-		Content:       o.Content,
-		Background:    o.Background,
-		BackgroundEnd: o.BackgroundEnd,
-		BodyColor:     o.BodyColor,
-		FocusTag:      o.FocusTag,
-		desk:          d,
+		Content:        o.Content,
+		Background:     o.Background,
+		BackgroundEnd:  o.BackgroundEnd,
+		BodyColor:      o.BodyColor,
+		FocusTag:       o.FocusTag,
+		BodySeeThrough: o.BodySeeThrough,
+		desk:           d,
 	}
 	if w.Background == (color.NRGBA{}) {
 		w.Background = ColorTitleBar

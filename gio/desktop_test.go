@@ -1,0 +1,139 @@
+package winboxgio
+
+import (
+	"image"
+	"testing"
+
+	"github.com/0magnet/gio/f32"
+	"github.com/0magnet/gio/io/event"
+	"github.com/0magnet/gio/io/input"
+	"github.com/0magnet/gio/io/key"
+	"github.com/0magnet/gio/io/pointer"
+	"github.com/0magnet/gio/layout"
+	"github.com/0magnet/gio/op"
+	"github.com/0magnet/gio/unit"
+
+	"github.com/0magnet/winbox-go/wm"
+)
+
+// frame lays the desktop out once through the router, as a window would.
+func frame(r *input.Router, d *Desktop, ops *op.Ops) {
+	ops.Reset()
+	gtx := layout.Context{
+		Ops:         ops,
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Constraints: layout.Exact(image.Pt(1000, 800)),
+		Source:      r.Source(),
+	}
+	d.Layout(gtx)
+	r.Frame(ops)
+}
+
+func press(x, y float32) pointer.Event {
+	return pointer.Event{Kind: pointer.Press, Position: f32.Pt(x, y), Buttons: pointer.ButtonPrimary, Source: pointer.Mouse}
+}
+
+func TestPointerEventsMoveAndClickWindows(t *testing.T) {
+	d := NewDesktop(1000, 800)
+	var contentPresses int
+	tag := new(int)
+	w := d.Open(&Options{
+		Options: wm.Options{Title: "one", X: wm.Px(100), Y: wm.Px(100), Width: wm.Px(300), Height: wm.Px(200)},
+		Content: func(gtx layout.Context) layout.Dimensions {
+			for {
+				ev, ok := gtx.Event(pointer.Filter{Target: tag, Kinds: pointer.Press})
+				if !ok {
+					break
+				}
+				if _, ok := ev.(pointer.Event); ok {
+					contentPresses++
+				}
+			}
+			event.Op(gtx.Ops, tag)
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		},
+	})
+	other := d.Open(&Options{Options: wm.Options{Title: "two", X: wm.Px(600), Y: wm.Px(500), Width: wm.Px(200), Height: wm.Px(150)}})
+
+	var r input.Router
+	var ops op.Ops
+	frame(&r, d, &ops)
+
+	// Drag the title bar.
+	r.Queue(press(150, 110),
+		pointer.Event{Kind: pointer.Move, Position: f32.Pt(250, 210), Buttons: pointer.ButtonPrimary, Source: pointer.Mouse},
+		pointer.Event{Kind: pointer.Release, Position: f32.Pt(250, 210), Source: pointer.Mouse})
+	frame(&r, d, &ops)
+	if w.X != 200 || w.Y != 200 || !w.Focused {
+		t.Fatalf("title drag left the window at %v,%v focused %v", w.X, w.Y, w.Focused)
+	}
+
+	// A press on the body reaches the content and focuses the window.
+	other.Focus()
+	frame(&r, d, &ops)
+	r.Queue(press(300, 300), pointer.Event{Kind: pointer.Release, Position: f32.Pt(300, 300), Source: pointer.Mouse})
+	frame(&r, d, &ops)
+	frame(&r, d, &ops)
+	if contentPresses != 1 || !w.Focused {
+		t.Errorf("content presses %d, focused %v", contentPresses, w.Focused)
+	}
+
+	// The close button.
+	cr := w.ControlRect(wm.PartClose)
+	cx, cy := float32(cr.X+5), float32(cr.Y+5)
+	r.Queue(press(cx, cy), pointer.Event{Kind: pointer.Release, Position: f32.Pt(cx, cy), Source: pointer.Mouse})
+	frame(&r, d, &ops)
+	if !w.Closed() || len(d.Windows()) != 1 {
+		t.Errorf("close button: closed %v, %d windows", w.Closed(), len(d.Windows()))
+	}
+}
+
+func TestEscapeLeavesFullscreen(t *testing.T) {
+	d := NewDesktop(1000, 800)
+	w := d.Open(&Options{Options: wm.Options{Title: "full"}})
+	var r input.Router
+	var ops op.Ops
+	frame(&r, d, &ops)
+	w.Fullscreen()
+	if d.Manager.FullscreenWindow() != w.Window {
+		t.Fatal("not fullscreen")
+	}
+	frame(&r, d, &ops)
+	r.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	frame(&r, d, &ops)
+	if d.Manager.FullscreenWindow() != nil || w.Full {
+		t.Error("escape did not leave fullscreen")
+	}
+}
+
+func TestViewportFollowsTheConstraints(t *testing.T) {
+	d := NewDesktop(10, 10)
+	dock := d.Open(&Options{Options: wm.Options{Dock: wm.EdgeRight, DockSize: wm.Px(200)}})
+	var r input.Router
+	var ops op.Ops
+	frame(&r, d, &ops)
+	if d.Manager.Width != 1000 || dock.Frame() != (wm.Rect{X: 800, Y: 0, W: 200, H: 800}) {
+		t.Errorf("viewport %v, dock %v", d.Manager.Width, dock.Frame())
+	}
+	if !dock.DockButton {
+		t.Error("the Gio renderer shows the dock button")
+	}
+}
+
+func TestCursorFollowsThePart(t *testing.T) {
+	d := NewDesktop(1000, 800)
+	cases := map[wm.Part]pointer.Cursor{
+		wm.PartN:     pointer.CursorNorthSouthResize,
+		wm.PartE:     pointer.CursorEastWestResize,
+		wm.PartSE:    pointer.CursorNorthWestSouthEastResize,
+		wm.PartNE:    pointer.CursorNorthEastSouthWestResize,
+		wm.PartClose: pointer.CursorPointer,
+		wm.PartBody:  pointer.CursorDefault,
+	}
+	for p, want := range cases {
+		d.hover = p
+		if got := d.cursor(); got != want {
+			t.Errorf("%v: cursor %v, want %v", p, got, want)
+		}
+	}
+}

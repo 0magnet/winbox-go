@@ -24,6 +24,9 @@ type HeaderButton struct {
 	Size unit.Sp
 	// Spacing is extra space after each letter, in Dp.
 	Spacing float64
+	// Icon, when set, draws a standard button's icon (wm.PartMax for two
+	// squares, and so on) in place of Label, scaled to the title bar.
+	Icon wm.Part
 	// Faint draws the text at three quarters, as a label beside buttons.
 	Faint bool
 	// Lit, when it reports true, draws the button on a lighter ground, as
@@ -39,6 +42,9 @@ var colorButtonLit = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x40}
 
 // headerButtonPad is the room either side of a button's text, in Dp.
 const headerButtonPad = 4.0
+
+// headerButtonGap is the room between two buttons, in Dp.
+const headerButtonGap = 6.0
 
 // headerButtonAt is the button of the window w under x, y in Dp, or nil.
 func (w *Window) headerButtonAt(x, y float64) *HeaderButton {
@@ -63,9 +69,15 @@ func (w *Window) drawHeaderButtons(gtx layout.Context, head image.Rectangle, rig
 		pad := int(headerButtonPad*scale + 0.5)
 		gap := int(b.Spacing*scale + 0.5)
 		width := 0
+		if b.Icon != wm.PartNone {
+			width = int(float64(w.Header)*0.6*scale + 0.5)
+		}
 		for _, ch := range b.Label {
 			lbl.Text = string(ch)
 			width += textWidth(gtx, &scratch, lbl) + gap
+		}
+		if i < len(w.HeaderButtons)-1 {
+			right -= int(headerButtonGap*scale + 0.5)
 		}
 		r := image.Rect(right-width-2*pad, head.Min.Y, right, head.Max.Y)
 		if r.Min.X < head.Min.X {
@@ -74,6 +86,12 @@ func (w *Window) drawHeaderButtons(gtx layout.Context, head image.Rectangle, rig
 		if b.Lit != nil && b.Lit() {
 			in := r.Inset(int(2 * scale))
 			paint.FillShape(gtx.Ops, colorButtonLit, clip.UniformRRect(in, int(3*scale)).Op(gtx.Ops))
+		}
+		if b.Icon != wm.PartNone {
+			drawControl(gtx, b.Icon, r, scale*w.Header/defaultHeader)
+			b.at = wm.Rect{X: float64(r.Min.X) / scale, Y: float64(r.Min.Y) / scale, W: float64(r.Dx()) / scale, H: float64(r.Dy()) / scale}
+			right = r.Min.X
+			continue
 		}
 		x := r.Min.X + pad
 		for _, ch := range b.Label {
@@ -127,3 +145,7 @@ func textAt(gtx layout.Context, lbl material.LabelStyle, r image.Rectangle) int 
 	})
 	return width
 }
+
+// defaultHeader is winbox.css's title bar height, which the icons are
+// drawn for.
+const defaultHeader = 35.0

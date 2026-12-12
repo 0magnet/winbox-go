@@ -11,7 +11,6 @@ import (
 	"github.com/0magnet/gio/op/clip"
 	"github.com/0magnet/gio/op/paint"
 	"github.com/0magnet/gio/text"
-	"github.com/0magnet/gio/unit"
 	"github.com/0magnet/gio/widget/material"
 
 	"github.com/0magnet/winbox-go/wm"
@@ -142,9 +141,14 @@ func (w *Window) drawHeader(gtx layout.Context, scale float64) {
 
 	// Title: 14px Arial in white, 10px in, clipped short of the buttons.
 	right := head.Max.X - int(float64(len(w.Controls()))*wm.ControlWidth*scale)
+	right = w.drawHeaderButtons(gtx, head, right, scale)
 	titleArea := image.Rect(head.Min.X+int(10*scale), head.Min.Y, right, head.Max.Y)
 	if !titleArea.Empty() && w.Title != "" {
-		lbl := material.Label(w.desk.Theme, unit.Sp(14), w.Title)
+		size := w.TitleSize
+		if size == 0 {
+			size = 14
+		}
+		lbl := material.Label(w.desk.Theme, size, w.Title)
 		lbl.Color = ColorTitle
 		lbl.MaxLines = 1
 		lbl.Truncator = "…"

@@ -184,3 +184,38 @@ func TestSeeThroughBodyPassesThePointerUnder(t *testing.T) {
 		t.Errorf("presses under the desktop %v, want the body's only", presses)
 	}
 }
+
+func TestHeaderButtonsTakeTheirPresses(t *testing.T) {
+	d := NewDesktop(1000, 800)
+	var pressed []string
+	w := d.Open(&Options{
+		Options: wm.Options{Title: "panel", X: wm.Px(100), Y: wm.Px(100), Width: wm.Px(400), Height: wm.Px(200), Header: 20},
+		HeaderButtons: []HeaderButton{
+			{Label: "DOCK", Faint: true},
+			{Label: "↑", OnPress: func() { pressed = append(pressed, "up") }},
+		},
+	})
+	var r input.Router
+	var ops op.Ops
+	frame(&r, d, &ops)
+	at := w.HeaderButtons[1].at
+	if at.W == 0 || w.HeaderButtons[0].at.X >= at.X {
+		t.Fatalf("buttons drawn at %v and %v", w.HeaderButtons[0].at, at)
+	}
+	x, y := float32(at.X+at.W/2), float32(at.Y+at.H/2)
+	r.Queue(press(x, y), pointer.Event{Kind: pointer.Release, Position: f32.Pt(x, y), Source: pointer.Mouse})
+	frame(&r, d, &ops)
+	if len(pressed) != 1 || w.X != 100 {
+		t.Errorf("pressed %v, window at %v", pressed, w.X)
+	}
+	// The label takes no press: it is the title bar, which drags.
+	l := w.HeaderButtons[0].at
+	lx, ly := float32(l.X+l.W/2), float32(l.Y+l.H/2)
+	r.Queue(press(lx, ly),
+		pointer.Event{Kind: pointer.Move, Position: f32.Pt(lx+50, ly), Buttons: pointer.ButtonPrimary, Source: pointer.Mouse},
+		pointer.Event{Kind: pointer.Release, Position: f32.Pt(lx+50, ly), Source: pointer.Mouse})
+	frame(&r, d, &ops)
+	if len(pressed) != 1 || w.X != 150 {
+		t.Errorf("a drag on the label: pressed %v, window at %v", pressed, w.X)
+	}
+}

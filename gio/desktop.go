@@ -25,6 +25,7 @@ import (
 	"github.com/0magnet/gio/op/clip"
 	"github.com/0magnet/gio/op/paint"
 	"github.com/0magnet/gio/text"
+	"github.com/0magnet/gio/unit"
 	"github.com/0magnet/gio/widget/material"
 
 	"github.com/0magnet/winbox-go/wm"
@@ -45,11 +46,12 @@ type Desktop struct {
 	// Theme draws the titles. Its shaper may be shared with the content.
 	Theme *material.Theme
 
-	windows    map[*wm.Window]*Window
-	fullscreen *Window
-	focused    *wm.Window
-	hover      wm.Part
-	hoverWin   *wm.Window
+	windows     map[*wm.Window]*Window
+	fullscreen  *Window
+	focused     *wm.Window
+	hover       wm.Part
+	hoverWin    *wm.Window
+	hoverButton bool
 }
 
 // NewDesktop returns a desktop of the given size in Dp. Layout updates the
@@ -85,6 +87,12 @@ type Window struct {
 	// it, to whatever is drawn under the desktop. The content still lays out.
 	BodySeeThrough bool
 
+	// HeaderButtons are the page's own words and symbols in the title bar,
+	// left of the standard buttons.
+	HeaderButtons []HeaderButton
+	// TitleSize is the title's size; 0 means winbox.css's 14.
+	TitleSize unit.Sp
+
 	desk *Desktop
 }
 
@@ -98,6 +106,8 @@ type Options struct {
 	BodyColor      color.NRGBA
 	FocusTag       event.Tag
 	BodySeeThrough bool
+	HeaderButtons  []HeaderButton
+	TitleSize      unit.Sp
 }
 
 // Open creates a window. The dock button is shown unless the window has the
@@ -113,6 +123,8 @@ func (d *Desktop) Open(o *Options) *Window {
 		BodyColor:      o.BodyColor,
 		FocusTag:       o.FocusTag,
 		BodySeeThrough: o.BodySeeThrough,
+		HeaderButtons:  o.HeaderButtons,
+		TitleSize:      o.TitleSize,
 		desk:           d,
 	}
 	if w.Background == (color.NRGBA{}) {
@@ -226,6 +238,10 @@ func (d *Desktop) events(gtx layout.Context, scale float64) {
 			switch e.Kind {
 			case pointer.Press:
 				if e.Buttons == pointer.ButtonPrimary || e.Source == pointer.Touch {
+					if b := d.headerButtonAt(x, y); b != nil {
+						b.OnPress()
+						break
+					}
 					m.PointerDown(x, y, time.Now())
 				}
 			case pointer.Drag:
@@ -238,6 +254,7 @@ func (d *Desktop) events(gtx layout.Context, scale float64) {
 				}
 			case pointer.Move:
 				d.hoverWin, d.hover = m.HitTest(x, y)
+				d.hoverButton = d.headerButtonAt(x, y) != nil
 			default:
 			}
 			if e.Kind != pointer.Move {
@@ -259,6 +276,16 @@ func (d *Desktop) events(gtx layout.Context, scale float64) {
 	}
 }
 
+// headerButtonAt is the header button under x, y in Dp, on the topmost
+// window there, or nil.
+func (d *Desktop) headerButtonAt(x, y float64) *HeaderButton {
+	c, p := d.Manager.HitTest(x, y)
+	if w := d.windows[c]; w != nil && p == wm.PartTitle {
+		return w.headerButtonAt(x, y)
+	}
+	return nil
+}
+
 // cursor is the one winbox.css gives the part under the pointer.
 func (d *Desktop) cursor() pointer.Cursor {
 	if g := d.Manager.Grabbing(); g != nil {
@@ -266,6 +293,9 @@ func (d *Desktop) cursor() pointer.Cursor {
 	}
 	switch d.hover {
 	case wm.PartTitle:
+		if d.hoverButton {
+			return pointer.CursorPointer
+		}
 		if d.hoverWin != nil && !d.hoverWin.Max && !d.hoverWin.Min && !d.hoverWin.HasClass("no-move") {
 			return pointer.CursorAllScroll
 		}

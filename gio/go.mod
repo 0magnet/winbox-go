@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/0magnet/gio v0.10.4-0.20261209200219-ef9ead51096f
-	github.com/0magnet/winbox-go v0.0.1-0.20261223123002-b48d9e8e1d80
+	github.com/0magnet/winbox-go v0.0.1-0.20261224123945-d304e6cfedd3
 )
 
 require (

@@ -219,3 +219,29 @@ func TestHeaderButtonsTakeTheirPresses(t *testing.T) {
 		t.Errorf("a drag on the label: pressed %v, window at %v", pressed, w.X)
 	}
 }
+
+// A button with a picture of its own is told where it stands, and is pressed there.
+func TestAHeaderButtonDrawsItsOwnPicture(t *testing.T) {
+	d := NewDesktop(1000, 800)
+	var at image.Rectangle
+	pressed := 0
+	d.Open(&Options{
+		Options: wm.Options{Title: "panel", X: wm.Px(100), Y: wm.Px(100), Width: wm.Px(400), Height: wm.Px(200), Header: 20},
+		HeaderButtons: []HeaderButton{
+			{Draw: func(_ layout.Context, r image.Rectangle) { at = r }, OnPress: func() { pressed++ }},
+			{Label: "DOCK", Faint: true},
+		},
+	})
+	var r input.Router
+	var ops op.Ops
+	frame(&r, d, &ops)
+	if at.Dx() != 20 || at.Min.Y != 100 || at.Dy() != 20 {
+		t.Fatalf("drawn at %v", at)
+	}
+	x, y := float32(at.Min.X+at.Dx()/2), float32(at.Min.Y+at.Dy()/2)
+	r.Queue(press(x, y), pointer.Event{Kind: pointer.Release, Position: f32.Pt(x, y), Source: pointer.Mouse})
+	frame(&r, d, &ops)
+	if pressed != 1 {
+		t.Errorf("pressed %d times", pressed)
+	}
+}
